@@ -8,26 +8,48 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
-      - name: Unzip project
-        run: unzip -q "*.zip" -d extracted_project || true
-
-      - name: Set up JDK 17
+      - name: Setup Java 17
         uses: actions/setup-java@v3
         with:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Grant execute permission for gradlew
-        working-directory: extracted_project
-        run: chmod +x gradlew || true
+      - name: Build and Locate APK
+        run: |
+          # فك أي ملفات مضغوطة لو موجودة
+          find . -maxdepth 3 -name "*.zip" -exec unzip -q -o {} -d ./unzipped \; || true
+          
+          # البحث عن ملف gradlew في المستودع
+          GRADLEW_PATH=$(find . -name "gradlew" -type f | head -n 1)
+          
+          if [ -z "$GRADLEW_PATH" ]; then
+            echo "لم يتم العثور على gradlew، جاري البحث في المجلدات المفكوكة..."
+            GRADLEW_PATH=$(find ./unzipped -name "gradlew" -type f | head -n 1)
+          fi
 
-      - name: Build with Gradle
-        working-directory: extracted_project
-        run: ./gradlew assembleRelease
+          if [ -z "$GRADLEW_PATH" ]; then
+            echo "خطأ: لم يتم العثور على gradlew."
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$GRADLEW_PATH")
+          echo "تم العثور على المشروع في: $PROJECT_DIR"
+          
+          cd "$PROJECT_DIR"
+          chmod +x gradlew
+          echo "جاري بناء التطبيق..."
+          ./gradlew assembleRelease --stacktrace
+
+          # البحث عن ملف APK الناتج
+          APK_PATH=$(find . -name "*.apk" | head -n 1)
+          echo "APK_PATH=$APK_PATH" >> $GITHUB_ENV
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: app-release-apk
-          path: extracted_project/app/build/outputs/apk/release/app-release.apk
+          path: ${{ env.APK_PATH }}
+          
